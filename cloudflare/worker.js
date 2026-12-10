@@ -1,6 +1,8 @@
 import {ppRules} from '../scripts/pp.js';
 import {raceEligibility,raceRulesOK} from '../scripts/race-rules.js';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const validPose=pose=>Array.isArray(pose)&&pose.length===7&&
+  pose.every(value=>Number.isFinite(value)&&Math.abs(value)<100000)&&Number.isInteger(pose[6])&&pose[6]>0;
 const conditions=['sun','cloud','damp','rain'];
 const startModes=['standing','rolling'];
 const rules=['open',...Object.keys(ppRules)];
@@ -58,6 +60,7 @@ export default {
         car.hp<0||car.kg<1||car.width<.3||car.width>6||car.height<.25||car.height>5||car.length<.5||car.length>14||
         (car.assetId!=null&&(typeof car.assetId!=='string'||!/^[a-z0-9-]{1,40}$/.test(car.assetId)))||
         !Number.isInteger(car.model)||car.model<0||car.model>99)))return invalid();
+      if(input.pose!==undefined&&(action!=='poll'||!validPose(input.pose)))return invalid();
       if(action==='signal'&&(!Number.isInteger(to)||to<0||to>7||
         !['offer','answer'].includes(signal?.type)||typeof signal.sdp!=='string'||signal.sdp.length>22000))return invalid();
       return env.MATCHMAKER.get(env.MATCHMAKER.idFromName('room:'+code))
@@ -117,6 +120,7 @@ export class Matchmaker {
       }
       if(!self)return invalid('部屋から退出しました。',403);
       self.seen=now;
+      if(action==='poll'||action==='ready')self.supportsRelay=input.relay===true;
       if(action==='leave'){
         if(state.phase==='done'&&state.returnAt&&now>=state.returnAt){
         state.members=state.members.filter(p=>!p.left&&now-p.seen<22000);
@@ -168,7 +172,11 @@ export class Matchmaker {
         }
         [...known,...newcomers].forEach((p,i)=>{p.grid=i;});
         state.round=(state.round??0)+1;
-        state.phase='connecting';state.connectBy=now+65000;
+        state.phase='connecting';state.connectBy=now+65000;state.relayAt=now+12500;
+        state.transport='p2p';
+        for(const member of state.members){member.ready=false;delete member.pose;}
+        const staleSignals=[...await tx.list({prefix:'signal:'})].map(([key])=>key);
+        if(staleSignals.length)await tx.delete(staleSignals);
       }
       if(action==='signal'){
         const peer=state.members.find(p=>p.slot===to&&p!==self);
@@ -179,7 +187,9 @@ export class Matchmaker {
       if(action==='ready'&&state.phase==='connecting')self.ready=true;
       if(state.phase==='connecting'){
         if(state.members.some(p=>p.dnf)||now>state.connectBy)state.phase='cancelled';
-        else if(state.members.every(p=>p.ready)){
+        else if(state.members.every(p=>p.ready)||
+          now>=state.relayAt&&state.members.every(p=>p.supportsRelay&&now-p.seen<5000)){
+          state.transport=state.members.every(p=>p.ready)?'p2p':'relay';
           state.phase='race';state.startAt=now+6500;state.raceBy=state.startAt+30*60000;
           state.expires=state.raceBy+15*60000;
           const keys=[...await tx.list({prefix:'signal:'})].map(([key])=>key);
@@ -189,6 +199,10 @@ export class Matchmaker {
       if(action==='finish'&&state.phase==='race'&&!self.dnf&&self.finish==null&&now>=state.startAt+5000){
         self.finish=now-state.startAt;
 
+      }
+      if(action==='poll'&&state.phase==='race'&&state.transport==='relay'&&now>=state.startAt&&
+        !self.dnf&&!self.left&&validPose(input.pose)&&input.pose[6]>(self.pose?.values[6]??0)&&now-(self.pose?.at??0)>=150){
+        self.pose={values:input.pose,at:now};
       }
       if(state.phase==='race'){
         for(const p of state.members)if(p.finish==null&&(now-p.seen>22000||now>=state.raceBy))p.dnf=true;
@@ -204,9 +218,12 @@ export class Matchmaker {
         const value=await tx.get('signal:'+peer.slot+':'+self.slot);
         if(value)signals.push({from:peer.slot,value});
       }
+      const relayPoses=state.phase==='race'&&state.transport==='relay'?state.members
+        .filter(p=>p!==self&&!p.dnf&&!p.left&&p.pose&&now-p.pose.at<1400)
+        .map(p=>({id:p.id,pose:p.pose.values,at:p.pose.at})):undefined;
       await tx.put('room',state);
       return json({self:self.id,phase:state.phase,host:state.members[0]===self,members,signals,
-        tally,myVote:self.vote,settings:state.settings,round:state.round,serverNow:now,startAt:state.startAt});
+        relayPoses,transport:state.transport,tally,myVote:self.vote,settings:state.settings,round:state.round,serverNow:now,startAt:state.startAt});
     });
   }
 }
