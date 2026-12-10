@@ -14,7 +14,7 @@
   "d1_databases": [{
     "binding": "RANKINGS",
     "database_name": "world-circuit-rankings",
-    "database_id": "78b115a9-884e-4b26-93d9-5c90216ffa9c",
+    "database_id": "bab6c283-5fbd-45ac-b31a-da5dfad96b50",
     "migrations_dir": "cloudflare/migrations"
   }]
 }
