@@ -79,14 +79,16 @@ export class DrivingState {
     const springFront = car.springFront ?? 1, springRear = car.springRear ?? 1;
     const damperFront = car.damperFront ?? 1, damperRear = car.damperRear ?? 1;
     const springBias = springFront / (springFront + springRear);
+    const damperBias = damperFront / (damperFront + damperRear);
+    const rollBias = springBias + (damperBias - springBias) * clamp(Math.abs(this.rollRate) * 5, 0, 1) * .85;
     const lateralLoad = clamp(Math.abs(this.yawRate * u) * cg / (g * car.width), 0, .27);
     const staticFront = mass * g * clamp(frontShare - this.acceleration * (this.acceleration < 0 ? .65 : 1) * cg / (length * g), .29, .70);
     const aeroFront = car.aeroFront ?? (setup.wing ? .27 : .45);
     const frontLoad = staticFront + aeroLoad * aeroFront;
     const rearLoad = mass * g - staticFront + aeroLoad * (1 - aeroFront);
     const camber = 1 - Math.abs(setup.camber) * .007;
-    const frontLimit = frontLoad * grip * thermal(this.frontTemp) * camber * (1 - lateralLoad * (.43 + .36 * springBias));
-    const rearLimit = rearLoad * grip * thermal(this.rearTemp) * (car.rearGrip ?? 1) * camber * (1 - lateralLoad * (.55 + .38 * (1 - springBias))) * (handbrake ? .50 : 1);
+    const frontLimit = frontLoad * grip * thermal(this.frontTemp) * camber * (1 - lateralLoad * (.43 + .36 * rollBias));
+    const rearLimit = rearLoad * grip * thermal(this.rearTemp) * (car.rearGrip ?? 1) * camber * (1 - lateralLoad * (.55 + .38 * (1 - rollBias))) * (handbrake ? .50 : 1);
     const staging = !this.reverse && brake > 0 && speed < .55 && throttle > 0 && this.gear === 1;
     if (staging) { this.launch = !handbrake; this.launchBlend = 0; }
     else if (!throttle || brake || speed > 12 || this.gear !== 1) { this.launch = false; this.launchBlend = 0; }
