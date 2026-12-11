@@ -306,7 +306,7 @@ export function makeCar(v,tune,imported=null) {
     const r=T.MathUtils.clamp(baseRadius+(offset?.radius??0)/1000,.12,.70);
     if(r<.03)continue;
     const knuckle=new T.Group(),tilt=new T.Group(),hub=wheelStyle(tune.wheels,r,placement?Math.sign(placement.center.x)||side:side);
-    attitude.add(knuckle);
+    root.add(knuckle);
     if(placement)knuckle.position.copy(placement.center);
     else if(v.wheelFit)knuckle.position.set(side*width*v.wheelFit.track/2,r,length*(front?v.wheelFit.front:-v.wheelFit.rear));
     else knuckle.position.set(side*(width*.50-r*.13),r,length*(front?.333:-.325));
@@ -319,6 +319,9 @@ export function makeCar(v,tune,imported=null) {
     wheels.push({knuckle,hub,r,front,side:Math.sign(knuckle.position.x)});
   }
   for(const w of wheels)w.knuckle.rotation.y=-w.side*T.MathUtils.degToRad(tune.performance?.[w.front?'toeFront':'toeRear']??0);
+  const pivotY=wheels.length?wheels.reduce((sum,w)=>sum+w.r,0)/wheels.length:0;
+  attitude.position.y=pivotY;
+  body.position.y-=pivotY;
   const eye=v.camera ?? [0,Math.max(.92,roof*.84),length*.24];
   const exhaust=new T.Group(),flames=[];
   exhaust.visible=false;

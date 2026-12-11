@@ -29,7 +29,7 @@ export class DrivingState {
       this.heading=start.heading;
     }
     this.contact=track.project(this.x,this.z,i);
-    this.roll=0;this.dive=0;this.endOfStraight=false;this.off=false;this.slip=0;this.rearSlip=0;
+    this.roll=0;this.rollRate=0;this.dive=0;this.diveRate=0;this.endOfStraight=false;this.off=false;this.slip=0;this.rearSlip=0;
     this.gear=1;this.reverse=false;this.frontTemp=null;this.rearTemp=null;this.rpm=0;this.revCut=false;this.speedLimitActive=false;this.shiftTime=0;this.tcs=false;this.abs=false;this.esc=false;this.launch=false;this.launchBlend=0;this.frontLocked=false;this.rearLocked=false;
     this.lap=1;this.elapsed=0;this.best=Infinity;this.progress=0;this.timing=false;this.lapInvalid=false;this.trackLimitTime=0;
   }
@@ -65,6 +65,7 @@ export class DrivingState {
     const heatTarget={street:63,sport:77,race:91,raceSoft:94,rain:57}[setup.tires]??77;
     const thermal=temp=>1.055-.16*clamp((heatTarget-temp)/66,0,1)-.22*clamp((temp-heatTarget-7)/43,0,1);
     const springFront=car.springFront??1,springRear=car.springRear??1;
+    const damperFront=car.damperFront??1,damperRear=car.damperRear??1;
     const springBias=springFront/(springFront+springRear);
     const lateralLoad=clamp(Math.abs(this.yawRate*u)*cg/(g*car.width),0,.27);
     const staticFront=mass*g*clamp(frontShare-this.acceleration*cg/(length*g),.29,.77);
@@ -142,7 +143,10 @@ export class DrivingState {
     this.lateralG=approach(this.lateralG,lateral/g,9,dt);
     const held=stop&&speed<.35;
     const effectiveForward=held?0:forward;
-    this.acceleration=approach(this.acceleration,effectiveForward,8,dt);
+    const frontLoaded=effectiveForward<-.5||(Math.abs(effectiveForward)<=.5&&this.dive>=0);
+    const pitchSpring=frontLoaded?springFront*.75+springRear*.25:springRear*.75+springFront*.25;
+    const pitchDamper=frontLoaded?damperFront*.75+damperRear*.25:damperRear*.75+damperFront*.25;
+    this.acceleration=approach(this.acceleration,effectiveForward,8*(.65+.35*pitchDamper),dt);
     this.u=clamp(u+(forward+v*this.yawRate)*dt,-top,top);
     if(stop&&(Math.abs(u)<.35||u*this.u<=0)){this.u=0;if(Math.abs(this.v)<.6)this.v=0;}
     const lowSpeed=clamp((speed-1.2)/5,0,1);
@@ -188,8 +192,19 @@ export class DrivingState {
     this.off=contact.d>track.h+.65;
     this.slip=Math.atan2(this.v,Math.max(2,Math.abs(this.u)))/radians;
     this.rearSlip=Math.max(Math.abs(rearSlip),handbrake&&speed>6?.27:0);
-    this.roll=approach(this.roll,clamp(lateral*.016/(springFront+springRear),-.105,.105),4.5*((car.damperFront??1)+(car.damperRear??1)),dt);
-    this.dive=approach(this.dive,clamp(-effectiveForward*.005/(effectiveForward<0?springFront:springRear),-.075,.075),12*(forward<0?(car.damperFront??1):(car.damperRear??1)),dt);
+    const rollSpring=(springFront+springRear)*.5,rollDamper=(damperFront+damperRear)*.5;
+    const rollTarget=clamp(lateral*(cg/car.width)*.017/rollSpring,-.072,.072);
+    const rollOmega=9.5,rollZeta=.76;
+    this.rollRate=(this.rollRate+rollOmega*rollOmega*rollSpring*(rollTarget-this.roll)*dt)/(1+2*rollZeta*rollOmega*rollDamper*dt);
+    const nextRoll=this.roll+this.rollRate*dt;
+    this.roll=clamp(nextRoll,-.082,.082);
+    if(this.roll!==nextRoll)this.rollRate=0;
+    const diveTarget=clamp(-effectiveForward*(cg/length)*.014/pitchSpring,-.036,.044);
+    const diveOmega=10.5,diveZeta=.78;
+    this.diveRate=(this.diveRate+diveOmega*diveOmega*pitchSpring*(diveTarget-this.dive)*dt)/(1+2*diveZeta*diveOmega*pitchDamper*dt);
+    const nextDive=this.dive+this.diveRate*dt;
+    this.dive=clamp(nextDive,-.042,.052);
+    if(this.dive!==nextDive)this.diveRate=0;
     const n=track.n;
     let advance=contact.i-old.i;
     if(advance>n/2)advance-=n;

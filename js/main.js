@@ -828,7 +828,7 @@ async function start(){
     roadCar.root.updateMatrixWorld(true);
     if(cameraMode===2){
       eye.set(...roadCar.eye);
-      eye.y+=tune.ride/1000;
+      eye.y+=tune.ride/1000-roadCar.attitude.position.y;
       eye.z-=.32;
       roadCar.attitude.localToWorld(eye);
       target.set(0,roadCar.eye[1]-.92,34).applyQuaternion(roadCar.root.quaternion).add(roadCar.root.position);
