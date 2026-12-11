@@ -82,7 +82,7 @@ export class DrivingState {
     const launching=this.launch&&!staging;
     const power=driveForce(this,dt,car,throttle,staging,this.launch?(.59-.11*Number(wet)):0);
     const stop=brake>0;
-    const pedal=stop?brake*mass*g*.89*(car.brakeForce??1):0;
+    const pedal=stop?brake*mass*g*1.45*(car.brakeForce??1):0;
     const direction=Math.sign(u||1);
     const reverse=this.reverse&&!brake?-throttle*mass*2.8*clamp((8+u)/2,0,1):0;
     const split=isFront?1:isAll?(car.frontSplit??.41):0;
@@ -100,16 +100,19 @@ export class DrivingState {
     const frontPower=Math.min(frontCapacity,frontRequest+(isAll?.58*Math.max(0,rearRequest-rearCapacity):0));
     const rearPower=Math.min(rearCapacity,rearRequest+(isAll?.58*Math.max(0,frontRequest-frontCapacity):0));
     this.tcs=(tractionHelp>0||launching)&&power-frontPower-rearPower>180;
-    const brakeBalance=car.brakeBalance??.64;
+    const brakeBalance=car.brakeBalance??clamp(frontShare+.14,.56,.76);
     const absOn=setup.abs!==false;
-    const braking=(demand,limit,slip)=>{
-      const threshold=limit*(.94-.28*Math.min(1,Math.abs(slip)*4));
-      const locked=!absOn&&speed>2&&demand>threshold;
-      return {force:absOn?Math.min(demand,threshold):locked?Math.min(demand,limit)*.77:demand,
-        locked,active:absOn&&speed>2&&demand>threshold};
+    const braking=(demand,limit,slip,rear=false)=>{
+      const lockThreshold=limit*(.94-.28*Math.min(1,Math.abs(slip)*4));
+      const absThreshold=rear
+        ? limit*(.86-.46*Math.min(1,Math.max(Math.abs(slip),sideSlip)*4))
+        : limit*(.94-.26*Math.min(1,Math.abs(slip)*4));
+      const locked=!absOn&&speed>2&&demand>lockThreshold;
+      return {force:absOn?Math.min(demand,absThreshold):locked?Math.min(demand,limit)*.74:demand,
+        locked,active:absOn&&speed>2&&demand>absThreshold};
     };
-    const frontBraking=braking(pedal*brakeBalance,frontLimit,frontSlip);
-    const rearBraking=braking(pedal*(1-brakeBalance),rearLimit,rearSlip);
+    const frontBraking=braking(pedal*brakeBalance,frontLimit,frontSlip,false);
+    const rearBraking=braking(pedal*(1-brakeBalance),rearLimit,rearSlip,true);
     this.abs=frontBraking.active||rearBraking.active;
     this.frontLocked=frontBraking.locked;this.rearLocked=rearBraking.locked;
     const frontBrake=frontBraking.force,rearBrake=rearBraking.force;

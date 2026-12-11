@@ -823,7 +823,7 @@ async function start(){
     roadCar.puff((performance.now()-fireAt)/(55+105*fireStrength),fireStrength);
     for(const w of roadCar.wheels){
       w.knuckle.rotation.y=(w.front?drive.steer:0)-w.side*T.MathUtils.degToRad(w.front?carSpec.toeFront:carSpec.toeRear);
-      w.hub.rotation.x+=u/w.r*dt;
+      if(!(w.front?drive.frontLocked:drive.rearLocked))w.hub.rotation.x+=u/w.r*dt;
     }
     roadCar.root.updateMatrixWorld(true);
     if(cameraMode===2){

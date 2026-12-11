@@ -134,7 +134,7 @@ export class TrackEffects {
   }
   reset(){
     this.mark=0;this.markCount=0;this.markClock=0;this.puffIndex=0;this.puffClock=0;
-    this.prev=[null,null];
+    this.prev=[null,null,null,null];
     this.marks.geometry.setDrawRange(0,0);
     this.puffs.forEach(p=>{p.life=0;});
   }
@@ -170,26 +170,35 @@ export class TrackEffects {
   step(dt,drive,car,wet){
     this.markClock+=dt;
     this.puffClock+=dt;
-    const speed=Math.hypot(drive.u,drive.v),smoke=drive.rearSlip>.156&&speed>7&&!drive.off;
+    const speed=Math.hypot(drive.u,drive.v);
+    const rearSmoke=(drive.rearSlip>.156||drive.rearLocked)&&speed>7&&!drive.off;
+    const frontSmoke=drive.frontLocked&&speed>7&&!drive.off;
     const addMark=this.markClock>.032;
     const addPuff=this.puffClock>(wet?.022:.045);
     if(addMark)this.markClock=0;
     if(addPuff)this.puffClock=0;
-    if(!smoke||wet)this.prev=[null,null];
+    if(!rearSmoke||wet){this.prev[0]=null;this.prev[1]=null;}
+    if(!frontSmoke||wet){this.prev[2]=null;this.prev[3]=null;}
     const x=Math.sin(drive.heading),z=Math.cos(drive.heading);
-    if((addMark&&smoke&&!wet)||(addPuff&&(smoke||wet&&speed>4))){
+    const halfTrack=(car?.width??1.8)*.42;
+    const axles=[[false,rearSmoke,0],[true,frontSmoke,2]];
+    for(const [front,smoke,base] of axles){
+      const spray=!front&&wet&&speed>4;
+      if(!((addMark&&smoke&&!wet)||(addPuff&&(smoke||spray))))continue;
+      const axleWheels=car?.wheels.filter(w=>w.front===front)??[];
+      const fallbackZ=(car?.length??4.2)*(front?.33:-.325);
       for(let i=0;i<2;i++){
-        const wheel=car?.wheels.filter(w=>!w.front)[i];
-        const side=wheel?.knuckle.position.x??(i?-.75:.75), rear=wheel?.knuckle.position.z??-1.35;
-        const px=drive.x+z*side+x*rear,pz=drive.z-x*side+z*rear;
+        const wheel=axleWheels[i];
+        const side=wheel?.knuckle.position.x??(i?-halfTrack:halfTrack),long=wheel?.knuckle.position.z??fallbackZ;
+        const px=drive.x+z*side+x*long,pz=drive.z-x*side+z*long;
         const sample=drive.track.project(px,pz,drive.contact.i,5);
-        if(sample.d>drive.track.h+.4){this.prev[i]=null;continue;}
+        if(sample.d>drive.track.h+.4){this.prev[base+i]=null;continue;}
         const p=new T.Vector3(px,sample.y+.031,pz);
         if(addMark&&smoke&&!wet){
-          if(this.prev[i])this.stain(this.prev[i],p);
-          this.prev[i]=p;
+          if(this.prev[base+i])this.stain(this.prev[base+i],p);
+          this.prev[base+i]=p;
         }
-        if(addPuff&&(smoke||wet&&speed>4))this.emit(p,wet,drive,speed);
+        if(addPuff&&(smoke||spray))this.emit(p,wet,drive,speed);
       }
     }
     const attr=this.puffMesh.geometry.attributes;

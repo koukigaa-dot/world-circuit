@@ -43,13 +43,14 @@ export function specs(v, tune) {
   const powerRpm=engineProfile({...v,drive,intake:build.intake,engineSetup:custom}).peak;
   const hp=Math.round(torque*powerRpm/(60*735.5/(2*Math.PI)));
   const percent=key=>custom[key]==null?undefined:custom[key]/100;
+  const defaultBrakeBalance=T.MathUtils.clamp(frontWeight+.14,.56,.76);
   return {...v,hp,kg:baseMass+ballast,baseMass,chassisBaseline,baseTorque,torque,
     displacement:build.litres,engineMass:Math.round(build.engineMass),intake:build.intake,maxSteer:custom.maxSteer??34,
     cgHeight:(custom.cgHeight??53)/100,springFront:(custom.springFront??100)/100,springRear:(custom.springRear??100)/100,
     damperFront:(custom.damperFront??100)/100,damperRear:(custom.damperRear??100)/100,
     toeFront:custom.toeFront??0,toeRear:custom.toeRear??0,
     top:custom.top??Math.round(v.top*Math.cbrt(boost)),speedLimiter:custom.speedLimitMode!=='off',drive,layout,frontWeight,baseFrontWeight:rawCenter,
-    frontSplit:percent('frontSplit')??v.frontSplit,brakeBalance:percent('brakeBalance'),brakeForce:percent('brakeForce'),
+    frontSplit:percent('frontSplit')??v.frontSplit,brakeBalance:percent('brakeBalance')??v.brakeBalance??defaultBrakeBalance,brakeForce:percent('brakeForce'),
     tireGrip:v.secret?(percent('yarisGrip')??v.tireGrip):(percent('tireGrip')??v.tireGrip),spinGuard:v.secret?(percent('yarisGuard')??v.spinGuard):0,yawResponse:percent('yawResponse')??v.yawResponse,aeroFront:percent('aeroFront'),
     cd:custom.cd??v.cd,downforce:v.secret?(custom.yarisAero??v.downforce):custom.downforce??v.downforce,cylinders:custom.cylinders??stockEngine(v),
     transmission:custom.gearbox==='cvt'?'AT':custom.transmission??v.transmission??'AT',engineSetup:custom};
