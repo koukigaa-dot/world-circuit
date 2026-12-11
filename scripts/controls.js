@@ -1,3 +1,8 @@
+export function rampPedal(value,held,dt,pressSeconds,releaseSeconds){
+  const step=Math.max(0,dt)/(held?pressSeconds:releaseSeconds);
+  return held?Math.min(1,value+step):Math.max(0,value-step);
+}
+
 const rows=[
   ['throttle','アクセル','KeyW','ArrowUp'],['brake','ブレーキ','KeyS','ArrowDown'],
   ['left','左ステア','KeyA','ArrowLeft'],['right','右ステア','KeyD','ArrowRight'],

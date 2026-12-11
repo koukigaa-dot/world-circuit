@@ -201,7 +201,7 @@ export class Matchmaker {
 
       }
       if(action==='poll'&&state.phase==='race'&&state.transport==='relay'&&now>=state.startAt&&
-        !self.dnf&&!self.left&&validPose(input.pose)&&input.pose[6]>(self.pose?.values[6]??0)&&now-(self.pose?.at??0)>=150){
+        !self.dnf&&!self.left&&validPose(input.pose)&&input.pose[6]>(self.pose?.values[6]??0)&&now-(self.pose?.at??0)>=100){
         self.pose={values:input.pose,at:now};
       }
       if(state.phase==='race'){

@@ -13,6 +13,16 @@ const friction={
 };
 const assists={off:0,sport:.45,normal:1};
 
+export function brakeAtAxle(demand,limit,slip,speed,absOn){
+  const cornering=clamp(Math.abs(slip)*4,0,1);
+  const lockThreshold=limit*(.94-.28*cornering);
+  const locked=!absOn&&speed>2&&demand>lockThreshold;
+  // Leave more of the tyre's grip available for steering while braking.
+  const absThreshold=limit*(.90-.39*cornering);
+  return {force:absOn?Math.min(demand,absThreshold):locked?Math.min(demand,limit)*.77:demand,
+    locked,active:absOn&&speed>2&&demand>absThreshold};
+}
+
 export class DrivingState {
   constructor(track) {
     this.track=track;
@@ -47,7 +57,7 @@ export class DrivingState {
     const spinGuard=handbrake?0:car.spinGuard??0;
     const maxSteer=(car.maxSteer??34)*Math.PI/180;
     const steeringLimit=spinGuard>0?Math.atan(length*(22+8*spinGuard)/Math.max(90,speed**2)):maxSteer;
-    const steerAngle=steer*Math.min(steeringLimit,maxSteer/(1+speed*(.048+.013*help)));
+    const steerAngle=steer*Math.min(steeringLimit,maxSteer/(1+speed*(.048+.016*help)));
     this.steer=approach(this.steer,steerAngle,steer?9:12,dt);
     const delta=this.steer,cos=Math.cos(delta),sin=Math.sin(delta);
     const [dryGrip,rainGrip,shoulderGrip,gravelGrip]=friction[setup.tires]??friction.sport;
@@ -102,14 +112,8 @@ export class DrivingState {
     this.tcs=(tractionHelp>0||launching)&&power-frontPower-rearPower>180;
     const brakeBalance=car.brakeBalance??.64;
     const absOn=setup.abs!==false;
-    const braking=(demand,limit,slip)=>{
-      const threshold=limit*(.94-.28*Math.min(1,Math.abs(slip)*4));
-      const locked=!absOn&&speed>2&&demand>threshold;
-      return {force:absOn?Math.min(demand,threshold):locked?Math.min(demand,limit)*.77:demand,
-        locked,active:absOn&&speed>2&&demand>threshold};
-    };
-    const frontBraking=braking(pedal*brakeBalance,frontLimit,frontSlip);
-    const rearBraking=braking(pedal*(1-brakeBalance),rearLimit,rearSlip);
+    const frontBraking=brakeAtAxle(pedal*brakeBalance,frontLimit,frontSlip,speed,absOn);
+    const rearBraking=brakeAtAxle(pedal*(1-brakeBalance),rearLimit,rearSlip,speed,absOn);
     this.abs=frontBraking.active||rearBraking.active;
     this.frontLocked=frontBraking.locked;this.rearLocked=rearBraking.locked;
     const frontBrake=frontBraking.force,rearBrake=rearBraking.force;
@@ -126,7 +130,7 @@ export class DrivingState {
     const rolling=mass*g*(.014+.012*shoulder+.019*gravel);
     const drag=rolling*Math.tanh(u*.44)+dragForce*u/Math.max(1,speed);
     const forward=(frontLong*cos-fyf*sin+rearLong-drag)/mass-grade;
-    const stability=help*clamp((speed-5)/8,0,1)*clamp((sideSlip-.052)/.18,0,1);
+    const stability=help*clamp((speed-4)/8,0,1)*clamp((sideSlip-.045)/.16,0,1);
     this.esc=stability>.08;
     const toeFront=car.toeFront??0,toeRear=car.toeRear??0;
     const steerDamping=clamp(1+toeRear*.23+toeFront*.09,.46,1.55);
@@ -139,7 +143,7 @@ export class DrivingState {
     };
     this.frontTemp=heating(this.frontTemp,frontSlip,frontLong,this.frontLocked,toeFront);
     this.rearTemp=heating(this.rearTemp,rearSlip,rearLong,this.rearLocked||handbrake,toeRear);
-    const lateral=(fyf*cos+frontLong*sin+fyr)/mass-bankGravity-clamp(v*1.4,-2.2,2.2)*stability-clamp(v*spinGuard,-9,9);
+    const lateral=(fyf*cos+frontLong*sin+fyr)/mass-bankGravity-clamp(v*1.65,-2.6,2.6)*stability-clamp(v*spinGuard,-9,9);
     this.lateralG=approach(this.lateralG,lateral/g,9,dt);
     const held=stop&&speed<.35;
     const effectiveForward=held?0:forward;
@@ -154,7 +158,7 @@ export class DrivingState {
     const moment=a*(fyf*cos+frontLong*sin)-b*fyr;
     const alignedYaw=u*Math.tan(delta)/length;
     const yawTarget=clamp(alignedYaw,-grip*g/Math.max(6,speed),grip*g/Math.max(6,speed));
-    const correction=clamp((yawTarget-this.yawRate)*2.5,-1.85,1.85)*stability
+    const correction=clamp((yawTarget-this.yawRate)*2.8,-2.1,2.1)*stability
       +clamp((yawTarget-this.yawRate)*spinGuard*2.3,-7,7);
     const inertialYaw=this.yawRate+(moment*(car.yawResponse??1)*(car.layout==='mid'?1.10:car.layout==='rear'?.94:1)/(mass*(length*.49)**2)-this.yawRate*(.49*steerDamping+(!steer?.19:0))+correction)*dt;
     const parkingYaw=this.u*Math.tan(delta)/length;
