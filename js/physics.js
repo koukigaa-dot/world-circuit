@@ -80,7 +80,7 @@ export class DrivingState {
     const damperFront = car.damperFront ?? 1, damperRear = car.damperRear ?? 1;
     const springBias = springFront / (springFront + springRear);
     const lateralLoad = clamp(Math.abs(this.yawRate * u) * cg / (g * car.width), 0, .27);
-    const staticFront = mass * g * clamp(frontShare - this.acceleration * cg / (length * g), .29, .77);
+    const staticFront = mass * g * clamp(frontShare - this.acceleration * (this.acceleration < 0 ? .65 : 1) * cg / (length * g), .29, .70);
     const aeroFront = car.aeroFront ?? (setup.wing ? .27 : .45);
     const frontLoad = staticFront + aeroLoad * aeroFront;
     const rearLoad = mass * g - staticFront + aeroLoad * (1 - aeroFront);
