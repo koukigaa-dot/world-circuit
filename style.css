@@ -191,6 +191,15 @@ button,select,input[type=color] {background:#222a24;border-color:#414d42;border-
   margin:8px 0 2px;padding-top:7px;border-top:1px solid rgba(255,255,255,.08);
   color:#a9bfd2;font-size:11.5px;line-height:1.55;
 }
+.gearGroup {display:grid;gap:8px;margin-top:8px}
+.gearItem {padding:7px 9px;border-radius:5px;background:#13202d;border:1px solid rgba(255,255,255,.07)}
+.gearFinal {background:#162738;border-color:rgba(198,238,118,.28)}
+.gearItemHead {display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}
+.gearItemHead output {float:none}
+.gearMeta {display:inline-flex;align-items:center;gap:10px;font-variant-numeric:tabular-nums}
+.gearSpeed {color:#b8d0e2;font-size:11px;min-width:80px;text-align:right}
+.gearItem input {margin-top:6px}
+.gearCvtNote {font-size:11.5px;color:#b8d0e2;padding:2px 2px 0;font-variant-numeric:tabular-nums}
 .setupGroup output {color:var(--garage-accent);font-variant-numeric:tabular-nums}
 .setupGroup input[type=range] {accent-color:var(--garage-accent)}
 #garage :is(button:not(.accent),select) {background:#223447;border-color:#4b667f}

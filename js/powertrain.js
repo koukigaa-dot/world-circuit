@@ -33,6 +33,11 @@ export function rpmRange(car){
   return {redline:p.shift,limit:p.redline};
 }
 const tireRadius=car=>car.shape==='wagon'?.29:.33;
+export function gearTopSpeed(car,ratio,final,redline){
+  const p=car.engine??engineProfile(car);
+  const total=Math.max(.01,(ratio||1)*(final??p.final));
+  return (redline??p.redline)*2*Math.PI*tireRadius(car)/(60*total)*3.6;
+}
 const wheelRpm=(state,car)=>Math.max(0,state.u)*60/(2*Math.PI*tireRadius(car));
 
 export function shiftManual(state,car,direction){

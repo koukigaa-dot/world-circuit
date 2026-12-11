@@ -1,6 +1,6 @@
 import {engineTypes,engineType} from '../js/engine-types.js';
 import {drawDyno} from './dyno.js';
-import {engineProfile} from '../js/powertrain.js';
+import {engineProfile,gearTopSpeed} from '../js/powertrain.js';
 
 const drivetrain=[
   ['drive','駆動方式',[['FF','FF'],['FR','FR'],['MR','MR'],['RR','RR'],['AWD','AWD']]],
@@ -30,10 +30,9 @@ const categories=[
     ['transmission','変速モード',[['AT','AT'],['MT','MT']]],
     ['gearbox','変速機',[['standard','標準'],['dct','DCT'],['cvt','CVT']]],
     ['gearCount','ギア段数',4,12,1,'速'],
-    ['finalDrive','ファイナルギア',2,6,.05,''],
     ['speedLimitMode','速度リミッター',[['on','制限あり'],['off','制限なし']]],
     ['top','設定速度',130,420,5,'km/h'],
-    ...Array.from({length:12},(_,i)=>['gear'+(i+1),(i+1)+'速 ギア比',.45,5.8,.01,'']),
+    ['gearRatios','ファイナル・各ギア比','gears'],
   ]],
   ['足回り・ブレーキ',[
     ['springFront','前スプリング',65,155,1,'%'],['springRear','後スプリング',65,155,1,'%'],
@@ -72,7 +71,7 @@ const descriptions={
   transmission:'変速操作を自動（AT）にするか手動（MT）にするかを選びます。MTは任意のタイミングでシフト操作できます。',
   gearbox:'変速機の種類です。DCTは変速時間が短く加速ロスが少ない、CVTは変速ショックなく高効率回転を保ち続けます。',
   gearCount:'前進ギアの段数です。増やすと各段のつながりが細かくなり、パワーバンドを保ちやすくなります。',
-  finalDrive:'全ギアに掛かる最終減速比です。値を大きくすると加速重視（ローギア化）、小さくすると最高速重視（ハイギア化）になります。',
+  gearRatios:'全ギアに掛かる最終減速比（ファイナル）と各段のギア比をまとめて調整できます。値を大きくすると加速重視、小さくすると最高速重視になります。',
   speedLimitMode:'設定速度による速度リミッターのON/OFFを切り替えます。OFFにすると出力と空力の限界まで加速できます。',
   top:'速度リミッターが作動する上限速度です。リミッター有効時はこの速度付近で加速が抑えられます。',
   springFront:'前輪サスペンションのバネの硬さです。硬くするとノーズダイブとロールが減り応答が鋭くなりますが、硬すぎると旋回時にアンダー寄りになります。',
@@ -94,8 +93,7 @@ const descriptions={
   yarisGuard:'高速域での過度な舵角と横滑りを強力に抑える専用スタビリティ制御の強さです。',
   yarisAero:'特別仕様ヤリス専用の空力ダウンフォース係数です。',
 };
-const gearDescription='各ギアの減速比です。値を大きくするとその段の加速が強まり、小さくするとより高い速度まで引っ張れます。';
-const descriptionFor=key=>descriptions[key]??(/^gear\d+$/.test(key)?gearDescription:'');
+const descriptionFor=key=>descriptions[key]??'';
 
 const yarisCategory=['ヤリス専用チート',[
   ['yarisTorque','チート最大トルク',1000,2800,5,'Nm'],
@@ -128,6 +126,7 @@ export function setupTuning(garage,save){
     const expanded=new Set(Array.from(pane.querySelectorAll('details[open]'),row=>row.dataset.key));
     const focused=document.activeElement;
     const focusKey=pane.contains(focused)?focused.closest('details')?.dataset.key:null;
+    const focusInputKey=pane.contains(focused)?focused.dataset?.inputKey??null:null;
     drawDyno(garage.querySelector('.dyno'),car,car.engine);
     pane.replaceChildren();
     sections.forEach(([title,fields],index)=>{
@@ -136,20 +135,87 @@ export function setupTuning(garage,save){
       section.id='setup-'+ids[index];
       heading.textContent=title;section.append(heading);
       for(const [key,title,min,max,step,unit,format] of fields){
-        if(values.gearbox==='cvt'&&(key==='transmission'||key==='gearCount'||/^gear\d+$/.test(key)))continue;
+        if(values.gearbox==='cvt'&&(key==='transmission'||key==='gearCount'))continue;
         if(car.secret&&['torque','tireGrip','downforce'].includes(key))continue;
-        if(values[key]===undefined||key==='frontSplit'&&car.drive!=='AWD'||key==='top'&&!car.speedLimiter||key==='induction'&&car.intake!=='turbo')continue;
+        if(min!=='gears'&&(values[key]===undefined||key==='frontSplit'&&car.drive!=='AWD'||key==='top'&&!car.speedLimiter||key==='induction'&&car.intake!=='turbo'))continue;
         const row=document.createElement('details'),name=document.createElement('summary');
         row.dataset.key=key;row.open=expanded.has(key);
         row.className='tuningRow';name.textContent=title;row.append(name);
-        const helpText=descriptionFor(key);
+        const helpText=min==='gears'
+          ? descriptionFor(key)+' 速度はレブリミット（'+values.limit.toLocaleString('ja-JP')+' rpm）まで引っ張った場合の理論値です。'
+          : descriptionFor(key);
         if(helpText){
           const help=document.createElement('p');
           help.className='tuningHelp';
           help.textContent=helpText;
           row.append(help);
         }
-        if(Array.isArray(min)){
+        if(min==='gears'){
+          const summaryOut=document.createElement('output');
+          name.append(summaryOut);
+          const list=document.createElement('div');
+          list.className='gearGroup';
+          const finalValue=values.finalDrive;
+          const finalRow=document.createElement('div'),finalHead=document.createElement('div');
+          const finalLabel=document.createElement('span'),finalOut=document.createElement('output');
+          const finalInput=document.createElement('input');
+          finalRow.className='gearItem gearFinal';finalHead.className='gearItemHead';
+          finalLabel.textContent='ファイナルギア';
+          finalInput.type='range';finalInput.min=Math.min(2,finalValue);finalInput.max=Math.max(6,finalValue);
+          finalInput.step=.05;finalInput.value=finalValue;finalInput.dataset.inputKey='finalDrive';
+          finalInput.setAttribute('aria-label','ファイナルギア');
+          finalHead.append(finalLabel,finalOut);finalRow.append(finalHead,finalInput);list.append(finalRow);
+          const gearEntries=[];
+          let cvtNote=null;
+          if(values.gearbox==='cvt'){
+            cvtNote=document.createElement('div');
+            cvtNote.className='gearCvtNote';
+            list.append(cvtNote);
+          }else{
+            for(let i=1;i<=values.gearCount;i++){
+              const gKey='gear'+i,ratio=values[gKey];
+              if(ratio===undefined)continue;
+              const item=document.createElement('div'),head=document.createElement('div');
+              const label=document.createElement('span'),meta=document.createElement('span');
+              const ratioOut=document.createElement('output'),speedOut=document.createElement('span');
+              const input=document.createElement('input');
+              item.className='gearItem';head.className='gearItemHead';
+              label.textContent=i+'速';meta.className='gearMeta';speedOut.className='gearSpeed';
+              input.type='range';input.min=Math.min(.45,ratio);input.max=Math.max(5.8,ratio);
+              input.step=.01;input.value=ratio;input.dataset.inputKey=gKey;
+              input.setAttribute('aria-label',i+'速 ギア比');
+              meta.append(ratioOut,speedOut);head.append(label,meta);item.append(head,input);list.append(item);
+              gearEntries.push({key:gKey,input,ratioOut,speedOut});
+            }
+          }
+          const syncGears=()=>{
+            const final=Number(finalInput.value);
+            finalOut.textContent=final.toFixed(2);
+            if(cvtNote){
+              const top=Math.round(gearTopSpeed(car,.46,final,values.limit));
+              cvtNote.textContent='CVT 理論最高速（最小減速比 0.46 時）: 約 '+top+' km/h';
+              summaryOut.textContent='最終 '+final.toFixed(2)+' · 理論 '+top+' km/h';
+              return;
+            }
+            let maxSpeed=0;
+            for(const entry of gearEntries){
+              const r=Number(entry.input.value);
+              const kmh=Math.round(gearTopSpeed(car,r,final,values.limit));
+              if(kmh>maxSpeed)maxSpeed=kmh;
+              entry.ratioOut.textContent=r.toFixed(2);
+              entry.speedOut.textContent='理論 '+kmh+' km/h';
+            }
+            summaryOut.textContent='最終 '+final.toFixed(2)+' · 最高 '+maxSpeed+' km/h';
+          };
+          syncGears();
+          finalInput.oninput=syncGears;
+          finalInput.onchange=()=>save('finalDrive',Number(finalInput.value));
+          for(const entry of gearEntries){
+            entry.input.oninput=syncGears;
+            entry.input.onchange=()=>save(entry.key,Number(entry.input.value));
+          }
+          row.append(list);
+        }else if(Array.isArray(min)){
           const group=document.createElement('div');group.className='tuningChoices';
           name.dataset.selected=min.find(([value])=>value===values[key])?.[1]??'';
           if(key==='cylinders'){
@@ -182,7 +248,9 @@ export function setupTuning(garage,save){
       }
       pane.append(section);
     });
-    if(focusKey){
+    if(focusInputKey){
+      pane.querySelector('input[data-input-key="'+focusInputKey+'"]')?.focus({preventScroll:true});
+    }else if(focusKey){
       const row=pane.querySelector('[data-key="'+focusKey+'"]');
       (row?.querySelector('[aria-pressed=true],input')??row?.querySelector('summary'))?.focus({preventScroll:true});
     }
