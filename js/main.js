@@ -6,7 +6,7 @@ import {loadReplays,applyReplay} from '../scripts/replay.js';
 import {setupTouch} from '../scripts/mobile.js';
 import {createGamepad} from '../scripts/gamepad.js';
 import {regulations,eligible,loadRanking,formatLap} from '../scripts/ranking.js';
-import {configureControls} from '../scripts/controls.js';
+import {configureControls,rampPedal} from '../scripts/controls.js';
 import {createEngineAudio,passbyAudio} from '../scripts/audio.js';
 import {setupTuning} from '../scripts/tuning.js';
 import {engineProfile,shiftManual} from './powertrain.js';
@@ -1103,6 +1103,7 @@ async function start(){
     return sonic;
   }
   const gearText=()=>drive.reverse?'R':!drive.gear?'N':carSpec.engineSetup.gearbox==='cvt'?'D':drive.gear;
+  let keyboardThrottle=0,keyboardBrake=0;
   function paintFrame(now){
     requestAnimationFrame(paintFrame);
     const dt=Math.min(.125,(now-last)/1000);last=now;
@@ -1116,7 +1117,13 @@ async function start(){
     }
     const isGarage=!$('garage').hidden;
     const digital=action=>inputMode==='keyboard'?pressed(action):inputMode==='mobile'&&touch.pressed(action);
-    const throttle=inputMode==='gamepad'?pad.input.throttle:Number(digital('throttle'));
+    if(inputMode==='keyboard'&&!blocked&&!isGarage&&document.hasFocus()&&!document.hidden){
+      keyboardThrottle=rampPedal(keyboardThrottle,pressed('throttle'),dt,.48,.23);
+      keyboardBrake=rampPedal(keyboardBrake,pressed('brake'),dt,.30,.14);
+    }else{
+      keyboardThrottle=0;keyboardBrake=0;
+    }
+    const throttle=inputMode==='gamepad'?pad.input.throttle:inputMode==='keyboard'?keyboardThrottle:Number(digital('throttle'));
     const audition=(now-previewStart)/1000;
     const preview=isGarage&&audition>=0&&audition<2.65;
     const envelope=preview?Math.sin(Math.PI*Math.min(audition,2.3)/2.3)**1.5:0;
@@ -1159,7 +1166,7 @@ async function start(){
     }else{
       const digitalSteer=Number(digital('left'))-Number(digital('right'));
       const input=inputMode==='gamepad'?pad.input:{
-        throttle,brake:Number(digital('brake')),steer:digitalSteer||(inputMode==='mobile'?touch.steer():0),
+        throttle,brake:inputMode==='keyboard'?keyboardBrake:Number(digital('brake')),steer:digitalSteer||(inputMode==='mobile'?touch.steer():0),
         handbrake:digital('handbrake')
       };
       showPedals(input.throttle,input.brake);

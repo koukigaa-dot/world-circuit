@@ -13,15 +13,24 @@ export async function onlineRequest(path,data,signal){
 // Draw a little behind the server's latest position so packets are available on
 // both sides of the render time, even when a relay poll arrives late.
 export function sampleRelayPose(samples,now){
-  const time=now-320;
+  const time=now-230;
   while(samples.length>2&&samples[1].at<=time)samples.shift();
   const a=samples[0],b=samples[1];
-  if(!b||time<=a.at)return a.pose;
-  if(time>=b.at)return b.pose;
-  const fraction=(time-a.at)/(b.at-a.at);
-  const blend=i=>a.pose[i]+(b.pose[i]-a.pose[i])*fraction;
+  if(!b||time<=a.at||b.at<=a.at)return a.pose;
+  const interval=b.at-a.at;
   const angle=b.pose[3]-a.pose[3];
-  return [blend(0),blend(1),blend(2),a.pose[3]+Math.atan2(Math.sin(angle),Math.cos(angle))*fraction];
+  const turn=Math.atan2(Math.sin(angle),Math.cos(angle));
+  let fraction=(time-a.at)/interval;
+  if(fraction>1){
+    // Bridge a late packet briefly, then let the estimated movement settle.
+    const delay=Math.min(time-b.at,100);
+    const distance=Math.hypot(b.pose[0]-a.pose[0],b.pose[2]-a.pose[2]);
+    const plausible=Math.max(4,Math.max(Math.abs(a.pose[5]),Math.abs(b.pose[5]))*interval/1000*2+2);
+    if(interval>500||distance>plausible)return b.pose;
+    fraction=1+delay*(1-delay/200)/interval;
+  }
+  const blend=i=>a.pose[i]+(b.pose[i]-a.pose[i])*fraction;
+  return [blend(0),blend(1),blend(2),a.pose[3]+turn*fraction];
 }
 
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -146,7 +155,7 @@ export function createOnlineRace({status,update,started,opponent,left,returned})
           s.peers.clear();
         }
         const relaying=room.phase==='race'&&room.transport==='relay'&&s.running;
-        await wait(relaying?200:800);
+        await wait(relaying?Math.max(65,140-(performance.now()-sent)):800);
         if(session!==s)return;
         const ready=room.phase==='connecting'&&s.peers.size===room.members.length-1&&
           [...s.peers.values()].every(peer=>peer.channel?.readyState==='open');
