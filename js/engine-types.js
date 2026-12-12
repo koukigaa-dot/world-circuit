@@ -17,6 +17,25 @@ export const engineTypes=[
 ];
 export const engineType=value=>engineTypes.find(([id])=>id===value);
 
+// Per-engine curve shape: [torquePos (0..1 of peak), riseExp, riseS, fallExp]
+const characters={
+  3:[.52,.92,.35,1.85],
+  4:[.66,1.08,.55,1.90],
+  6:[.63,1.00,.45,2.10],
+  flat4:[.60,1.02,.52,1.95],
+  flat6:[.72,1.15,.62,1.95],
+  r2:[.80,1.45,.82,1.80],
+  r4:[.78,1.32,.72,1.95],
+  v6:[.58,.96,.42,2.00],
+  8:[.54,.88,.30,2.15],
+  10:[.74,1.20,.65,1.90],
+  12:[.67,.95,.40,2.25],
+  v16:[.55,.85,.28,2.25],
+  w16:[.48,.82,.22,2.45],
+  w24:[.44,.78,.18,2.50],
+};
+export const engineCharacter=id=>characters[id]??characters[4];
+
 export function stockEngine(car){
   return car.cylinders??({compact:3,gt:6,hybrid:'v6',v8:8}[car.powertrain]??4);
 }

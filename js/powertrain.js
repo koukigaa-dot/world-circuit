@@ -1,4 +1,4 @@
-import {engineType} from './engine-types.js';
+import {engineType,engineCharacter,stockEngine} from './engine-types.js';
 const profiles={
   'secret-yaris':{ratios:[3.28,2.29,1.70,1.32,1.06,.86],final:3.55,idle:950,peak:9800,shift:10300,redline:10800,rise:2800,low:.68},
   turbo:{ratios:[3.64,2.38,1.76,1.35,1.06,.84],final:3.90,idle:850,peak:6200,shift:6800,redline:7300,rise:2600,low:.47},
@@ -61,18 +61,58 @@ export function shiftManual(state,car,direction){
   return true;
 }
 
+function torqueCurveParams(car,p){
+  const id=car.cylinders??stockEngine(car);
+  const [basePos,baseRiseExp,baseRiseS,baseFallExp]=engineCharacter(id);
+  const intake=car.intake??(['turbo','secret-yaris','gt'].includes(car.powertrain)?'turbo':'na');
+  const boost=p.boost??car.engineSetup?.induction??'stock';
+  let pos=basePos,riseExp=baseRiseExp,riseS=baseRiseS,fallExp=baseFallExp,low=p.low;
+  if(car.powertrain==='hybrid'&&!car.engineSetup?.cylinders){
+    pos-=.10;riseExp*=.82;riseS*=.55;low=Math.max(low,.74);
+  }
+  if(intake==='supercharger'){
+    pos-=.14;riseExp*=.75;riseS*=.25;fallExp=Math.max(1.75,fallExp-.18);low+=.16;
+  }else if(intake==='turbo'){
+    if(boost==='high'){
+      pos+=.11;riseExp*=1.55;riseS=Math.min(1,riseS+.38);fallExp=Math.max(1.85,fallExp-.05);low-=.16;
+    }else if(boost==='low'){
+      pos-=.15;riseExp*=.92;riseS=Math.min(1,riseS+.12);fallExp+=.12;low+=.04;
+    }else{
+      pos-=.04;riseExp*=1.20;riseS=Math.min(1,riseS+.26);fallExp+=.22;low-=.07;
+    }
+  }
+  const span=Math.max(400,p.redline-p.idle);
+  const x0=p.idle/span;
+  const xP=clamp((p.peak-p.idle)/span,.15,.97);
+  const xT=clamp(pos*xP,.08,xP-.06);
+  const uP=(xP-xT)/Math.max(.02,1-xT);
+  const decay=(1-xT)/(fallExp*(x0+xP)*Math.pow(uP,fallExp-1));
+  return {idle:p.idle,span,xT,low:clamp(low,.22,.90),riseExp:clamp(riseExp,.55,2.6),riseS:clamp(riseS,0,1),fallExp,decay};
+}
+
 export function engineTorque(car,p,rpm){
-  const peakPower=car.hp*735.5;
-  const peakTorque=Math.min(car.torque,peakPower/(p.peak*Math.PI/30));
-  const lowTorque=car.torque*(p.low+(1-p.low)*smooth((rpm-p.idle)/(p.rise-p.idle)));
-  const torque=rpm<p.rise?lowTorque:
-    car.torque+(peakTorque-car.torque)*smooth((rpm-p.rise)/(p.peak-p.rise));
-  const highRpm=1-.21*smooth((rpm-p.peak)/(p.redline-p.peak));
-  const blend=smooth((rpm-p.idle)/(p.peak-p.idle));
-  const response=car.intake==='supercharger'?1.04-.04*blend
-    :car.intake==='turbo'?(p.boost==='high'?.70+.30*blend:p.boost==='low'?1.05-.05*blend:.88+.12*blend)
-    :1;
-  return Math.min(torque*highRpm*response,peakPower/(rpm*Math.PI/30));
+  const c=torqueCurveParams(car,p);
+  const x=clamp((rpm-c.idle)/c.span,0,1);
+  let ratio;
+  if(x<=c.xT){
+    const s=Math.pow(x/c.xT,c.riseExp);
+    const w=(1-c.riseS)*(2*s-s*s)+c.riseS*(s*s*(3-2*s));
+    ratio=c.low+(1-c.low)*w;
+  }else{
+    const u=(x-c.xT)/Math.max(.02,1-c.xT);
+    ratio=Math.max(.18,Math.exp(-c.decay*Math.pow(u,c.fallExp)));
+  }
+  return car.torque*ratio;
+}
+
+export function peakHorsepower(car,p=engineProfile(car)){
+  let best=0;
+  for(let i=0;i<=60;i++){
+    const rpm=p.idle+(p.redline-p.idle)*i/60;
+    const ps=engineTorque(car,p,rpm)*rpm/7023.5;
+    if(ps>best)best=ps;
+  }
+  return Math.round(best);
 }
 
 export function driveForce(state,dt,car,throttle,stationaryRev=false,launchSetting=0){

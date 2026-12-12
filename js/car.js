@@ -1,5 +1,5 @@
 import {engineBuild,stockEngine} from './engine-types.js';
-import {engineProfile} from './powertrain.js';
+import {engineProfile,peakHorsepower} from './powertrain.js';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
@@ -40,8 +40,9 @@ export function specs(v, tune) {
   const baseTorque=v.secret?(custom.yarisTorque??Math.round(v.torque*boost)):custom.torque??Math.round(v.torque*boost);
   const powerPercent=T.MathUtils.clamp(custom.powerPercent??100,5,100);
   const torque=Math.round(baseTorque*build.torqueFactor*powerPercent/100);
-  const powerRpm=engineProfile({...v,drive,intake:build.intake,engineSetup:custom}).peak;
-  const hp=Math.round(torque*powerRpm/(60*735.5/(2*Math.PI)));
+  const cylinders=custom.cylinders??stockEngine(v);
+  const engineSample={...v,drive,torque,intake:build.intake,cylinders,engineSetup:custom};
+  const hp=peakHorsepower(engineSample,engineProfile(engineSample));
   const percent=key=>custom[key]==null?undefined:custom[key]/100;
   const defaultBrakeBalance=T.MathUtils.clamp(frontWeight+.14,.56,.76);
   return {...v,hp,kg:baseMass+ballast,baseMass,chassisBaseline,baseTorque,torque,
@@ -52,7 +53,7 @@ export function specs(v, tune) {
     top:custom.top??Math.round(v.top*Math.cbrt(boost)),speedLimiter:custom.speedLimitMode!=='off',drive,layout,frontWeight,baseFrontWeight:rawCenter,
     frontSplit:percent('frontSplit')??v.frontSplit,brakeBalance:percent('brakeBalance')??v.brakeBalance??defaultBrakeBalance,brakeForce:percent('brakeForce'),
     tireGrip:v.secret?(percent('yarisGrip')??v.tireGrip):(percent('tireGrip')??v.tireGrip),spinGuard:v.secret?(percent('yarisGuard')??v.spinGuard):0,yawResponse:percent('yawResponse')??v.yawResponse,aeroFront:percent('aeroFront'),
-    cd:custom.cd??v.cd,downforce:v.secret?(custom.yarisAero??v.downforce):custom.downforce??v.downforce,cylinders:custom.cylinders??stockEngine(v),
+    cd:custom.cd??v.cd,downforce:v.secret?(custom.yarisAero??v.downforce):custom.downforce??v.downforce,cylinders,
     transmission:custom.gearbox==='cvt'?'AT':custom.transmission??v.transmission??'AT',engineSetup:custom};
 }
 
