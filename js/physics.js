@@ -75,7 +75,7 @@ export class DrivingState {
     const ambient = 29 - 10 * Number(wet);
     this.frontTemp ??= ambient; this.rearTemp ??= ambient;
     const heatTarget = { street: 63, sport: 77, race: 91, raceSoft: 94, rain: 57 }[setup.tires] ?? 77;
-    const thermal = temp => 1.055 - .16 * clamp((heatTarget - temp) / 66, 0, 1) - .22 * clamp((temp - heatTarget - 7) / 43, 0, 1);
+    const thermal = temp => 1.055 - .10 * clamp((heatTarget - temp) / 66, 0, 1) - .22 * clamp((temp - heatTarget - 7) / 43, 0, 1);
     const springFront = car.springFront ?? 1, springRear = car.springRear ?? 1;
     const damperFront = car.damperFront ?? 1, damperRear = car.damperRear ?? 1;
     const springBias = springFront / (springFront + springRear);
@@ -104,12 +104,15 @@ export class DrivingState {
     const rearSlip = Math.atan2(v - b * this.yawRate, Math.max(2.8, Math.abs(u)));
     const sideSlip = Math.abs(Math.atan2(v, Math.max(3, Math.abs(u))));
     const tractionHelp = handbrake || setup.tcs === false ? 0 : setup.tcs === true ? assist || 1 : help;
-    const reserve = (slip) => clamp(.96 - tractionHelp * (.13 + .37 * Math.tanh(Math.abs(slip) * 5) + .18 * Math.tanh(sideSlip * 5)), .32, .96);
-    const launchGrip = slip => (.95 - .05 * Number(wet)) - .3 * Math.min(1, Math.abs(slip) * 3);
+    const driveBoost = { street: 1.08, rain: 1.05, sport: 1.18, race: 1.32, raceSoft: 1.42 }[setup.tires] ?? 1.18;
+    const frontDriveLimit = frontLimit * driveBoost;
+    const rearDriveLimit = rearLimit * driveBoost;
+    const reserve = (slip) => clamp((tractionHelp > 0 ? .97 : 1) - tractionHelp * (.02 + .44 * Math.tanh(Math.abs(slip) * 5) + .22 * Math.tanh(sideSlip * 5)), .32, 1);
+    const launchGrip = slip => (.99 - .04 * Number(wet)) - .3 * Math.min(1, Math.abs(slip) * 3);
     const cornerReserve = 1 - clamp((Math.abs(delta) * 2 + sideSlip) * spinGuard, 0, .5);
-    const frontCapacity = cornerReserve * frontLimit * (launching ? launchGrip(frontSlip) : reserve(frontSlip));
+    const frontCapacity = cornerReserve * frontDriveLimit * (launching ? launchGrip(frontSlip) : reserve(frontSlip));
     // Preserve some cornering force on the Supra's rear axle under full throttle.
-    const rearCapacity = cornerReserve * rearLimit * (launching ? launchGrip(rearSlip) : reserve(rearSlip)) * (car.rearGrip ? 1 - .13 * Math.tanh(sideSlip * 5 + Math.abs(delta) * 2) : 1);
+    const rearCapacity = cornerReserve * rearDriveLimit * (launching ? launchGrip(rearSlip) : reserve(rearSlip)) * (car.rearGrip ? 1 - .13 * Math.tanh(sideSlip * 5 + Math.abs(delta) * 2) : 1);
     const frontRequest = power * split, rearRequest = power * (1 - split);
     const frontPower = Math.min(frontCapacity, frontRequest + (isAll ? .58 * Math.max(0, rearRequest - rearCapacity) : 0));
     const rearPower = Math.min(rearCapacity, rearRequest + (isAll ? .58 * Math.max(0, frontRequest - frontCapacity) : 0));
@@ -132,10 +135,12 @@ export class DrivingState {
     this.abs = frontBraking.active || rearBraking.active;
     this.frontLocked = frontBraking.locked; this.rearLocked = rearBraking.locked;
     const frontBrake = frontBraking.force, rearBrake = rearBraking.force;
-    const frontLong = clamp(frontPower + reverse * split - frontBrake * direction, -frontLimit, frontLimit);
-    const rearLong = clamp(rearPower + reverse * (1 - split) - rearBrake * direction - (handbrake && u > 1 ? mass * 4.9 : 0), -rearLimit, rearLimit);
-    const frontRoom = (this.frontLocked ? .13 : 1) * Math.sqrt(Math.max(0, frontLimit ** 2 - frontLong ** 2));
-    const rearRoom = (this.rearLocked ? .13 : 1) * Math.sqrt(Math.max(0, rearLimit ** 2 - rearLong ** 2));
+    const frontLong = clamp(frontPower + reverse * split - frontBrake * direction, -frontLimit, frontDriveLimit);
+    const rearLong = clamp(rearPower + reverse * (1 - split) - rearBrake * direction - (handbrake && u > 1 ? mass * 4.9 : 0), -rearLimit, rearDriveLimit);
+    const frontLongRatio = clamp(frontLong / Math.max(1, frontLong > 0 ? frontDriveLimit : frontLimit), -1, 1);
+    const rearLongRatio = clamp(rearLong / Math.max(1, rearLong > 0 ? rearDriveLimit : rearLimit), -1, 1);
+    const frontRoom = (this.frontLocked ? .13 : 1) * frontLimit * Math.sqrt(Math.max(0, 1 - frontLongRatio ** 2));
+    const rearRoom = (this.rearLocked ? .13 : 1) * rearLimit * Math.sqrt(Math.max(0, 1 - rearLongRatio ** 2));
     const frontPeak = 1 - (isFront ? .21 : .13) * clamp((Math.abs(frontSlip) - .14) / .58, 0, 1);
     const rearPeak = 1 - (isFront || car.rearGrip ? .12 : isAll ? .16 : .23) * clamp((Math.abs(rearSlip) - .15) / .48, 0, 1);
     const fyf = -frontRoom * Math.tanh(frontSlip * 8.5) * frontPeak;

@@ -120,6 +120,6 @@ export function driveForce(state,dt,car,throttle,stationaryRev=false,launchSetti
   const speedLimiter=car.speedLimiter===false?1:1-smooth((state.u-car.top/3.6+1.6)/1.6);
   state.speedLimitActive=throttle>0&&speedLimiter<.99;
   const shift=state.shiftTime>0?.28:1;
-  const launch=automatic||launchSetting?1:clamp((coupled+1050)/2200,.48,1);
+  const launch=automatic||launchSetting?1:clamp((coupled+1400)/1900,.74,1);
   return throttle*engineTorque(car,p,rpm)*ratio*.85/radius*shift*launch*rpmLimiter*speedLimiter;
 }
